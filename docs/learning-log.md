@@ -34,6 +34,7 @@ Here they only get a short reminder.
    - [0.14 Compare with the answer key in code](#014-compare-with-the-answer-key-in-code-17-dec-2026)
    - [0.15 Fix the dates](#015-fix-the-dates-17-dec-2026)
    - [0.16 The same test with the contract](#016-the-same-test-with-the-contract-17-dec-2026)
+   - [0.17 Choose the LLM](#017-choose-the-llm-17-dec-2026)
 4. [Tool choices](#4-tool-choices-why-this-tool-and-not-another)
 5. [Measurements](#5-measurements)
 6. [Problems I hit and how I fixed them](#6-problems-i-hit-and-how-i-fixed-them)
@@ -280,6 +281,24 @@ FROM demo ORDER BY distance LIMIT 2;
   and not the 12-month renewal, and only the names of the parties without addresses.
 - The two test scripts are almost the same code. That is fine for a test; M2 gets one clean version.
 
+### 0.17 Choose the LLM (17 Dec 2026)
+
+**Decision: `qwen3.5:4b` is our LLM for now.** The comparison with a second model moves to M3 (about 30 documents).
+
+- **Reason:** it got all 11 fields right (invoice 7/7, contract 4/4), runs on my laptop and I know it from shopfloor-agent.
+- **Why not compare now:** two documents are too few. If two models both get everything right, I learn almost nothing.
+  Only compare models when the test is hard enough to show a difference.
+- **Honest limit:** no other model has been measured yet, so I cannot say that Qwen is the best one.
+
+**What I tried first:**
+
+- Compare models on my own task, not by internet rankings. Planned challenger for M3: `ministral-3:3b` (Mistral, 3.0 GB, German on its
+  official language list, Apache 2.0). Gemma 4 was left out because even its small version is bigger (from 4.6 GB).
+- **Fair speed test:** run the invoice first (includes loading the model), then the contract. Only the contract time counts.
+- **The test measured the wrong model:** the scripts still had `model="qwen3.5:4b"` fixed in the code, so the name I typed after the
+  script was ignored without an error (see Problems). The results are valid for `qwen3.5:4b`: invoice 7/7 (31.5 s with loading),
+  contract 4/4 (**14.0 s**).
+
 ---
 
 ## 4. Tool choices: why this tool and not another?
@@ -309,6 +328,7 @@ One sentence per alternative. ✅ = what I use here.
 | 17 Dec 2026 | Same test, second run | 5/7 fields, same two errors, 17.5 s |
 | 17 Dec 2026 | Dates copied as text by the model, converted by code (one run) | **7/7 fields**, 28.5 s |
 | 17 Dec 2026 | `qwen3.5:4b` fills the contract form for `vertrag_01` (one run) | **4/4 fields**, 29.2 s |
+| 17 Dec 2026 | `qwen3.5:4b`, invoice then contract (one run each) | 7/7 in 31.5 s (with loading) · 4/4 in **14.0 s** |
 
 ---
 
@@ -320,6 +340,7 @@ One sentence per alternative. ✅ = what I use here.
 | The vector test from 0.8 was saved in `db/init/01_extensions.sql` (17 Dec 2026) | I typed the SQL into the file instead of the database prompt | `git restore db/init/01_extensions.sql`, then type it at `dokument=#` | Files in `db/init` are permanent setup and run only at the first start, so saving the test there does not run it. `git status` after a step shows unexpected changes |
 | `samples/` was created inside `db/init/` (17 Dec 2026) | VS Code creates a new folder inside the folder that is selected at that moment | `move db\init\samples samples` | Click a file in the main folder (e.g. `README.md`) before creating a new folder |
 | `Bürobedarf` shown as `Bⁿrobedarf` in PowerShell and `last-output.txt` (17 Dec 2026) | Encoding: Python writes `ü` as byte 252 (Windows-1252), PowerShell reads byte 252 with an old table (code page 437) where it means `ⁿ` | Display only, can be ignored. For this window: `$env:PYTHONUTF8 = "1"` and `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8` | Writer and reader must use the same encoding; always name it in code: `encoding="utf-8"` |
+| Typed `ministral-3:3b` after the script, but `qwen3.5:4b` ran (17 Dec 2026) | The change with `sys.argv` was not in the saved files, and Python ignores extra words without a warning | Not fixed yet, because the comparison moved to M3; then the model name becomes a real setting | Let every test print which model it used, otherwise I could save a wrong result |
 
 ---
 
@@ -387,10 +408,10 @@ One sentence per alternative. ✅ = what I use here.
 
 | Milestone | Content | Status |
 |---|---|---|
-| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.16 done) |
+| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.17 done, LLM chosen) |
 | **M1** | Upload endpoint, PDF text extraction, documents in Postgres | Planned |
 | **M2** | Document type detection, structured extraction, checks, source page per field | Planned |
-| **M3** | ~30 labelled synthetic documents, accuracy per field | Planned |
+| **M3** | ~30 labelled synthetic documents, accuracy per field, second LLM compared | Planned |
 | **M4** | Chunking, embeddings, pgvector search, answers with page + quote or "not found" | Planned |
 | **M5** | ~25 test questions, hybrid search measured before/after | Planned |
 | **M6** | Next.js + TypeScript: upload, review, chat with sources | Planned |
