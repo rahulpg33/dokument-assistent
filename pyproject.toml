@@ -7,7 +7,10 @@ authors = [
     { name = "Rahul Girijan", email = "rahulpg10@gmail.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "ollama>=0.6.5",
+    "pydantic>=2.14.4",
+]
 
 [project.scripts]
 dokument-assistent = "dokument_assistent:main"

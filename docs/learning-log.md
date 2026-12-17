@@ -29,6 +29,10 @@ Here they only get a short reminder.
    - [0.9 The first synthetic invoice](#09-the-first-synthetic-invoice-17-dec-2026)
    - [0.10 The answer key](#010-the-answer-key-17-dec-2026)
    - [0.11 The first contract](#011-the-first-contract-17-dec-2026)
+   - [0.12 Ask the LLM by hand](#012-ask-the-llm-by-hand-17-dec-2026)
+   - [0.13 The LLM fills in a fixed form](#013-the-llm-fills-in-a-fixed-form-17-dec-2026)
+   - [0.14 Compare with the answer key in code](#014-compare-with-the-answer-key-in-code-17-dec-2026)
+   - [0.15 Fix the dates](#015-fix-the-dates-17-dec-2026)
 4. [Tool choices](#4-tool-choices-why-this-tool-and-not-another)
 5. [Measurements](#5-measurements)
 6. [Problems I hit and how I fixed them](#6-problems-i-hit-and-how-i-fixed-them)
@@ -219,7 +223,50 @@ FROM demo ORDER BY distance LIMIT 2;
   and a number written as a word ("drei").
 - **Last day to cancel, worked out by hand:** start 01.01.2026 + 24 months → ends 31.12.2027; minus 3 months → notice must arrive
   by **30.09.2027**. Later the LLM reads the facts and the code does this calculation.
-- **Checked:** both files are complete and all values match.
+- **Checked:** both files are complete and all values match. Commit `16075bd` pushed.
+
+### 0.12 Ask the LLM by hand (17 Dec 2026)
+
+- `ollama run qwen3.5:4b --think=false --verbose`, then the invoice pasted between `"""` (several lines as one message), `/bye` to leave.
+- **Why:** try it by hand first, then write the code. What to look at: are the values right, how are dates and amounts written,
+  is there extra text around the JSON, how long does it take?
+- I ran it, but did not write the result down, so there is **no measurement** here. From 0.13 on, a script saves the output.
+
+### 0.13 The LLM fills in a fixed form (17 Dec 2026)
+
+- `uv add ollama pydantic` (ollama 0.6.5, pydantic 2.14.4) and `scripts/try_extract.py`.
+- **The form** is a Pydantic class with 7 typed fields. `format=Invoice.model_json_schema()` gives it to Ollama, `temperature: 0` makes
+  the answer as consistent as possible, `model_validate_json` checks the types.
+- **Result (one run, `qwen3.5:4b`, 30.3 s): 5 of 7 fields correct.** Number, supplier and all three amounts are right,
+  **both dates are wrong**:
+
+| Field | In the invoice | Model |
+|---|---|---|
+| `invoice_date` | 03.12.2026 | `0312-02-20` |
+| `due_date` | 17.12.2026 | `1712-02-20` |
+
+- **Likely cause (my reading, not proven):** the model starts with the German order (03, 12, ...), but the form forces
+  `YYYY-MM-DD`, so the digits land in the wrong places.
+- **The important lesson:** Pydantic accepted both dates, because the year 312 is a valid date. **Right shape ≠ right values.**
+
+### 0.14 Compare with the answer key in code (17 Dec 2026)
+
+- `scripts/try_extract.py` now loads `samples/rechnung_01.json` and compares field by field, instead of me comparing by eye.
+- **Result (second run): 5/7 again, with exactly the same two wrong dates, 17.5 s** (first run: 30.3 s). The error repeats, so it
+  is not bad luck. The first run was probably slower because the model had to load first.
+- **Measure first, then fix.** Otherwise I cannot tell whether a fix helped.
+- `OK supplier` also proves that the `ü` is correct inside Python; only the PowerShell display is wrong (see Problems).
+
+### 0.15 Fix the dates (17 Dec 2026)
+
+**Result: 5/7 → 7/7 fields correct** (one run, 28.5 s). The code change was written by Claude at my request; I ran it.
+
+- **Idea:** the model copies, the code converts. Before, the model had to find the date **and** rewrite it.
+- The two date fields in the form are now text (`str`), and the prompt asks for dates exactly as written in the document.
+- `to_iso()` turns `03.12.2026` into `2026-12-03` with `strptime(..., "%d.%m.%Y")`. A date that does not exist, like 31.02.2026,
+  gives an error instead of being accepted quietly.
+- **Honest limits:** one document and one run. I changed the field type and the prompt together, so I don't know which of the two
+  helped more. The converter only understands `DD.MM.YYYY`; a date like "3. Dezember 2026" would still fail.
 
 ---
 
@@ -244,7 +291,11 @@ One sentence per alternative. ✅ = what I use here.
 
 ## 5. Measurements
 
-None yet. The first ones come from the model test in M0.
+| Date | What | Result |
+|---|---|---|
+| 17 Dec 2026 | `qwen3.5:4b` fills the form for `rechnung_01` (one run, first version of the prompt) | 5/7 fields, both dates wrong, 30.3 s |
+| 17 Dec 2026 | Same test, second run | 5/7 fields, same two errors, 17.5 s |
+| 17 Dec 2026 | Dates copied as text by the model, converted by code (one run) | **7/7 fields**, 28.5 s |
 
 ---
 
@@ -255,6 +306,7 @@ None yet. The first ones come from the model test in M0.
 | `uv run`: `TOML parse error at line 4, column 31` (16 Dec 2026) | I pasted the whole new line between the existing quotes, so it read `description = "description = "Local …""`. The second `"` closed the text too early | One key, one pair of quotes: `description = "Local assistant …"` | The error names the file, line and column; look there first. uv reads `pyproject.toml` before anything else, so nothing was created |
 | The vector test from 0.8 was saved in `db/init/01_extensions.sql` (17 Dec 2026) | I typed the SQL into the file instead of the database prompt | `git restore db/init/01_extensions.sql`, then type it at `dokument=#` | Files in `db/init` are permanent setup and run only at the first start, so saving the test there does not run it. `git status` after a step shows unexpected changes |
 | `samples/` was created inside `db/init/` (17 Dec 2026) | VS Code creates a new folder inside the folder that is selected at that moment | `move db\init\samples samples` | Click a file in the main folder (e.g. `README.md`) before creating a new folder |
+| `Bürobedarf` shown as `Bⁿrobedarf` in PowerShell and `last-output.txt` (17 Dec 2026) | Encoding: Python writes `ü` as byte 252 (Windows-1252), PowerShell reads byte 252 with an old table (code page 437) where it means `ⁿ` | Display only, can be ignored. For this window: `$env:PYTHONUTF8 = "1"` and `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8` | Writer and reader must use the same encoding; always name it in code: `encoding="utf-8"` |
 
 ---
 
@@ -273,6 +325,8 @@ None yet. The first ones come from the model test in M0.
 | `docker compose exec db psql -U dokument -d dokument` · `\q` | Project folder | Open the database prompt · leave it |
 | `uv run python -m json.tool <file>` | Project folder | Check whether a JSON file is valid |
 | `move <from> <to>` | PowerShell | Move a file or folder |
+| `ollama run qwen3.5:4b --think=false --verbose` · `/bye` | PowerShell | Talk to the model, with time and speed · leave |
+| `uv add <package>` | Project folder | Add a package to the project |
 | `git restore <file>` | Project folder | Undo changes since the last commit (cannot be brought back) |
 | `git check-ignore -v <path>` | Project folder | Show which rule ignores a file |
 
@@ -282,15 +336,18 @@ None yet. The first ones come from the model test in M0.
 
 - **Chunk:** a small piece of a document, for example one paragraph.
 - **Embedding:** a list of numbers that represents the meaning of a text; similar meanings get similar numbers.
+- **Encoding:** the table that says which number stands for which letter; UTF-8 is the standard today.
 - **Extension (PostgreSQL):** an add-on that gives the database new abilities, e.g. pgvector.
 - **Ground truth (label):** the correct answer, written down by a person, used to score a model.
 - **Human in the loop:** a person checks the AI's result before it counts.
 - **Hybrid search:** combining search by meaning with search by keywords.
 - **Pipeline:** a fixed series of steps, defined in code.
 - **Port:** a numbered door on a computer; only one program can use each door at a time.
+- **Schema:** the description of a form: which fields exist and which type each one has.
 - **RAG (Retrieval-Augmented Generation):** first find matching text passages, then let the LLM answer from them.
 - **Structured extraction:** turning free text into fixed fields.
 - **Synthetic document:** an invented but realistic document without real personal or company data.
+- **Temperature:** how freely a model chooses its words; 0 = as consistent as possible.
 - **Vector:** a list of numbers; an embedding is a vector that represents meaning.
 - **Vector distance:** how far apart two vectors are; small = similar meaning.
 
@@ -305,6 +362,9 @@ None yet. The first ones come from the model test in M0.
   can combine vector search with normal SQL. For very large collections I would look at a specialised one such as Qdrant.
 - **Why synthetic test data?** No private data in a public repo, and I know the correct values, so I can measure accuracy.
   The limit: invented documents are cleaner than real ones, so real accuracy may be lower.
+- **Tell me about a bug you found in your extraction.** The model returned `0312-02-20` for 03.12.2026, and Pydantic accepted it, because
+  the year 312 is a valid date. I only saw it because I compared with an answer key. Fix: the model copies the date exactly as
+  written and my code converts it. On that test invoice the result went from 5/7 to 7/7 fields.
 - **Why not show the LLM's own confidence?** A model's statement about its own certainty is unreliable, so I prefer checks
   that can be proven, such as net + VAT = gross.
 
@@ -314,7 +374,7 @@ None yet. The first ones come from the model test in M0.
 
 | Milestone | Content | Status |
 |---|---|---|
-| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.11 done) |
+| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.15 done) |
 | **M1** | Upload endpoint, PDF text extraction, documents in Postgres | Planned |
 | **M2** | Document type detection, structured extraction, checks, source page per field | Planned |
 | **M3** | ~30 labelled synthetic documents, accuracy per field | Planned |
