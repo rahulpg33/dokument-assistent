@@ -35,6 +35,9 @@ Here they only get a short reminder.
    - [0.15 Fix the dates](#015-fix-the-dates-17-dec-2026)
    - [0.16 The same test with the contract](#016-the-same-test-with-the-contract-17-dec-2026)
    - [0.17 Choose the LLM](#017-choose-the-llm-17-dec-2026)
+   - [0.18 Real vectors from an embedding model](#018-real-vectors-from-an-embedding-model-17-dec-2026)
+   - [0.19 Compare two embedding models](#019-compare-two-embedding-models-17-dec-2026)
+   - [0.20 Top 3 and choosing the embedding model](#020-top-3-and-choosing-the-embedding-model-17-dec-2026)
 4. [Tool choices](#4-tool-choices-why-this-tool-and-not-another)
 5. [Measurements](#5-measurements)
 6. [Problems I hit and how I fixed them](#6-problems-i-hit-and-how-i-fixed-them)
@@ -298,6 +301,54 @@ FROM demo ORDER BY distance LIMIT 2;
 - **The test measured the wrong model:** the scripts still had `model="qwen3.5:4b"` fixed in the code, so the name I typed after the
   script was ignored without an error (see Problems). The results are valid for `qwen3.5:4b`: invoice 7/7 (31.5 s with loading),
   contract 4/4 (**14.0 s**).
+- Commit `870124a` pushed.
+
+### 0.18 Real vectors from an embedding model (17 Dec 2026)
+
+- **Two models, two jobs:** the LLM writes text, the embedding model turns text into numbers.
+- `ollama.embed(...)` gives one vector per sentence. Ollama returns vectors of length 1, so distance = 1 − (sum of the products);
+  this is the same cosine distance as `<=>` in pgvector.
+- **Result** (`qwen3-embedding:0.6b`, **1024 numbers** per vector), question "Wie kann ich den Vertrag beenden?":
+
+| Distance | Sentence |
+|---|---|
+| 0.664 | Die Kündigungsfrist beträgt drei Monate. |
+| 0.685 | Die Rechnung ist bis zum 17.12.2026 zu zahlen. |
+| 0.861 | Wir liefern das Druckerpapier am Montag. |
+
+- The right sentence came first although it does not contain the word "beenden". In search, the order counts, not the exact number.
+- **But it was close:** only 0.021 between place 1 and place 2. One question is not enough to trust a model.
+
+### 0.19 Compare two embedding models (17 Dec 2026)
+
+- `scripts/compare_embeddings.py`: 8 German sentences, 6 questions with known answers, hard on purpose (often no shared word).
+- **Result** (one run; "correct" = the right sentence is in first place):
+
+| Model | Correct | Time |
+|---|---|---|
+| `qwen3-embedding:0.6b` | 3/6 | 1.9 s |
+| `bge-m3` | **4/6** | 3.9 s |
+
+- Both vectors have 1024 numbers. The times include loading the models, so they are no fair speed test.
+- **The difference:** only `bge-m3` connected "Wie komme ich aus dem Vertrag raus?" with the Kündigungsfrist.
+- **Both failed on the same two questions,** but found a related sentence each time: "wenn ich nicht kündige" → Kündigungsfrist
+  instead of Verlängerung, "Was kostet die Wartung im Jahr?" → the sentence about yearly maintenance instead of the price.
+- **Honest limits:** 6 questions, and the models differ in only one. `qwen3-embedding` also supports special instructions for
+  questions, which I did not use.
+
+### 0.20 Top 3 and choosing the embedding model (17 Dec 2026)
+
+- **Idea:** RAG gives the LLM the best 3 to 5 texts, not only one. So the right text must be among the first few, not in place 1.
+  This measure is called **hit rate at 3 (hit@3)**.
+- **Result** (same 6 questions, one run):
+
+| Model | In first place | In the top 3 | Worst place |
+|---|---|---|---|
+| `qwen3-embedding:0.6b` | 3/6 | 6/6 | 2 |
+| `bge-m3` | **4/6** | 6/6 | 2 |
+
+- **Decision: `bge-m3`.** It was at least as good on every question and better on one. The price: it is bigger (1.2 GB instead of 639 MB).
+- **Honest limits:** 6 questions, 8 sentences. Top 3 out of 8 is easy; with hundreds of chunks it gets harder. I measure again in M5.
 
 ---
 
@@ -314,6 +365,11 @@ One sentence per alternative. ✅ = what I use here.
 - **ChromaDB**: very quick to start in Python; better for prototypes without other data.
 - **Qdrant**: a separate database built only for vectors; better for very large collections.
 
+**Embedding models (local)**
+- ✅ **`bge-m3`**: 4/6 in first place and 6/6 in the top 3 in my small German test; 1.2 GB.
+- **`qwen3-embedding:0.6b`**: half the size, 3/6 and 6/6 in the same test; better when memory is very tight.
+- **Cloud embeddings (e.g. OpenAI)**: no load on my laptop, but the document texts would leave the company.
+
 **System design**
 - ✅ **Pipeline**: fixed steps, predictable and easy to test.
 - **Agent**: the model chooses the steps; better when they depend on the question.
@@ -329,6 +385,9 @@ One sentence per alternative. ✅ = what I use here.
 | 17 Dec 2026 | Dates copied as text by the model, converted by code (one run) | **7/7 fields**, 28.5 s |
 | 17 Dec 2026 | `qwen3.5:4b` fills the contract form for `vertrag_01` (one run) | **4/4 fields**, 29.2 s |
 | 17 Dec 2026 | `qwen3.5:4b`, invoice then contract (one run each) | 7/7 in 31.5 s (with loading) · 4/4 in **14.0 s** |
+| 17 Dec 2026 | `qwen3-embedding:0.6b`, 1 question, 3 sentences | right sentence first, 0.664 vs. 0.685 |
+| 17 Dec 2026 | 6 questions, 8 sentences, right one in first place | `qwen3-embedding:0.6b` 3/6 · `bge-m3` **4/6** |
+| 17 Dec 2026 | Same test, right one in the top 3 | both 6/6 |
 
 ---
 
@@ -361,6 +420,7 @@ One sentence per alternative. ✅ = what I use here.
 | `move <from> <to>` | PowerShell | Move a file or folder |
 | `ollama run qwen3.5:4b --think=false --verbose` · `/bye` | PowerShell | Talk to the model, with time and speed · leave |
 | `uv add <package>` | Project folder | Add a package to the project |
+| `ollama pull <model>` · `ollama stop <model>` | PowerShell | Download a model · take it out of RAM |
 | `git restore <file>` | Project folder | Undo changes since the last commit (cannot be brought back) |
 | `git check-ignore -v <path>` | Project folder | Show which rule ignores a file |
 
@@ -369,10 +429,12 @@ One sentence per alternative. ✅ = what I use here.
 ## 8. Glossary
 
 - **Chunk:** a small piece of a document, for example one paragraph.
+- **Dimensions:** how many numbers a vector has, e.g. 1024.
 - **Embedding:** a list of numbers that represents the meaning of a text; similar meanings get similar numbers.
 - **Encoding:** the table that says which number stands for which letter; UTF-8 is the standard today.
 - **Extension (PostgreSQL):** an add-on that gives the database new abilities, e.g. pgvector.
 - **Ground truth (label):** the correct answer, written down by a person, used to score a model.
+- **Hit rate at 3 (hit@3):** how often the right text is among the first 3 search results.
 - **Human in the loop:** a person checks the AI's result before it counts.
 - **Hybrid search:** combining search by meaning with search by keywords.
 - **Pipeline:** a fixed series of steps, defined in code.
@@ -399,6 +461,9 @@ One sentence per alternative. ✅ = what I use here.
 - **Tell me about a bug you found in your extraction.** The model returned `0312-02-20` for 03.12.2026, and Pydantic accepted it, because
   the year 312 is a valid date. I only saw it because I compared with an answer key. Fix: the model copies the date exactly as
   written and my code converts it. On that test invoice the result went from 5/7 to 7/7 fields.
+- **How did you choose your embedding model?** I wrote 6 hard German questions with known answers and compared two local models.
+  In first place it was 4/6 against 3/6, in the top 3 both had 6/6. I chose `bge-m3`, and I say openly that 6 questions are only a
+  first signal; the real retrieval evaluation comes in M5.
 - **Why not show the LLM's own confidence?** A model's statement about its own certainty is unreliable, so I prefer checks
   that can be proven, such as net + VAT = gross.
 
@@ -408,7 +473,7 @@ One sentence per alternative. ✅ = what I use here.
 
 | Milestone | Content | Status |
 |---|---|---|
-| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.17 done, LLM chosen) |
+| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.20 done, both models chosen) |
 | **M1** | Upload endpoint, PDF text extraction, documents in Postgres | Planned |
 | **M2** | Document type detection, structured extraction, checks, source page per field | Planned |
 | **M3** | ~30 labelled synthetic documents, accuracy per field, second LLM compared | Planned |
