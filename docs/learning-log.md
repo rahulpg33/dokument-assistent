@@ -3,7 +3,7 @@
 A running record of what I built, why, what went wrong and what I measured.
 Updated after every step. Every number in here comes from a run I actually did; estimates are labelled as estimates.
 
-**Author:** Rahul Girijan · **Started:** 16 Dec 2026 · **Last updated:** 16 Dec 2026
+**Author:** Rahul Girijan · **Started:** 16 Dec 2026 · **Last updated:** 17 Dec 2026
 
 Basics I already learned (WSL2, Docker, Ollama, uv, Git, FastAPI, JWT, CI, evals) are explained in the
 [shopfloor-agent learning log](https://github.com/rahulpg33/shopfloor-agent/blob/main/docs/learning-log.md).
@@ -19,6 +19,12 @@ Here they only get a short reminder.
    - [0.0 What are we building?](#00-what-are-we-building-16-dec-2026)
    - [Decision: comparing my plan with a ChatGPT review](#decision-comparing-my-plan-with-a-chatgpt-review-16-dec-2026)
    - [0.1 GitHub repo and clone](#01-github-repo-and-clone-16-dec-2026)
+   - [0.2 Python project with uv](#02-python-project-with-uv-16-dec-2026)
+   - [0.3 One line in .gitignore](#03-one-line-in-gitignore-17-dec-2026)
+   - [0.4 What is pgvector?](#04-what-is-pgvector-17-dec-2026)
+   - [0.5 The settings file .env](#05-the-settings-file-env-17-dec-2026)
+   - [0.6 The Docker Compose file](#06-the-docker-compose-file-17-dec-2026)
+   - [0.7 Turn on pgvector and start the database](#07-turn-on-pgvector-and-start-the-database-17-dec-2026)
 4. [Tool choices](#4-tool-choices-why-this-tool-and-not-another)
 5. [Measurements](#5-measurements)
 6. [Problems I hit and how I fixed them](#6-problems-i-hit-and-how-i-fixed-them)
@@ -117,6 +123,57 @@ project's database will use port **5433**, because `shopfloor-db` uses 5432.
   second folder inside the first. It only works if the folder is empty.
 - **Checked:** branch `main`, working tree clean, `origin` points to GitHub, first commit `30db2b6`.
 
+### 0.2 Python project with uv (16 Dec 2026)
+
+- `uv init --package --python 3.12` created `pyproject.toml`, `.python-version` and `src/dokument_assistent/`.
+- `uv run dokument-assistent` created `.venv` and `uv.lock` and printed `Hello from dokument-assistent!` (uv 0.13.9, Python 3.12.16).
+- `.gitignore`: added `last-output.txt`; `.venv`, `.env` and `last-output.txt` are confirmed as ignored.
+- **The `lib/` trap:** GitHub's Python template ignores every folder called `lib`, which would also hide a Next.js `lib` folder
+  in M6. `/lib/` with a leading slash only matches the main folder. This change was still missing after commit `1f4ff2a`
+  and moved to step 0.3.
+- **Checked:** commit `1f4ff2a` is on GitHub, working tree clean.
+
+### 0.3 One line in .gitignore (17 Dec 2026)
+
+- Changed line 17 from `lib/` to `/lib/`. A slash at the start means "only in the main folder".
+- **Proof:** `git check-ignore -v frontend/lib/test.ts` shows no rule any more, while `.venv`, `.env` and `last-output.txt` are
+  still ignored. No output from this command = the file is not ignored.
+
+### 0.4 What is pgvector? (17 Dec 2026)
+
+- **Problem:** normal search compares letters. "Wie kann ich den Vertrag beenden?" shares no important word with
+  "Die Kündigungsfrist beträgt drei Monate", although it has the answer.
+- **Embedding model:** turns a text into a list of numbers (a vector). Similar meaning → similar numbers.
+- **pgvector:** an extension that teaches PostgreSQL to store vectors and find the nearest ones.
+- **Who does what:** the embedding model creates the numbers, pgvector stores and compares them, the LLM writes the answer.
+- **Distance:** small = similar meaning, large = different meaning.
+
+### 0.5 The settings file .env (17 Dec 2026)
+
+- `.env.example` shows which settings are needed (password = `change_me`) and goes to GitHub.
+  `.env` has the real password and is never committed.
+- **Port 5433** instead of 5432, because `shopfloor-db` already uses 5432. One port = one program.
+- **Checked:** `.env.example` still has the placeholder, `.env` has its own password and is ignored by Git
+  (the password was not displayed during the check).
+
+### 0.6 The Docker Compose file (17 Dec 2026)
+
+- `docker-compose.yml` describes one service, `db`. Same structure as in shopfloor-agent, with two real differences:
+  - **Image** `pgvector/pgvector:0.8.7-pg18`: PostgreSQL 18 with pgvector already inside. The exact version is written down,
+    so the project works the same way later.
+  - **Port** `127.0.0.1:${POSTGRES_PORT}:5432`: ports are `my PC : container`; 5433 comes from `.env`, only my PC can connect.
+- `docker compose config --quiet` checks the file without starting anything; no output = correct.
+  Without `--quiet` it prints the whole configuration **including the real password**.
+- **Checked:** the file is valid YAML and all settings are in the right place. The database is not started yet.
+
+### 0.7 Turn on pgvector and start the database (17 Dec 2026)
+
+- pgvector is inside the image but not switched on. `db/init/01_extensions.sql` does that with
+  `CREATE EXTENSION IF NOT EXISTS vector;` (inside the database the extension is called `vector`).
+- Files in `db/init` run **once, at the first start** of an empty database, so I wrote the file before starting.
+- `docker compose up -d` downloaded the image and started the container.
+- **Checked:** `dokument-db` is `healthy` on `127.0.0.1:5433`; `\dx` shows `vector` version **0.8.7**.
+
 ---
 
 ## 4. Tool choices: why this tool and not another?
@@ -126,6 +183,11 @@ One sentence per alternative. ✅ = what I use here.
 **Starting a repo**
 - ✅ **Create on GitHub, then clone**: simplest for a new project, `origin` is set automatically.
 - **`git init` + `git remote add`**: better when the code already exists on my PC.
+
+**Storing and searching vectors**
+- ✅ **pgvector**: vectors live in the same PostgreSQL as the invoice data, so one database and normal SQL do both.
+- **ChromaDB**: very quick to start in Python; better for prototypes without other data.
+- **Qdrant**: a separate database built only for vectors; better for very large collections.
 
 **System design**
 - ✅ **Pipeline**: fixed steps, predictable and easy to test.
@@ -154,6 +216,12 @@ None yet. The first ones come from the model test in M0.
 | `git clone <address> .` | Empty project folder | Clone into this folder |
 | `dir -Force` | PowerShell | List files, including hidden ones |
 | `git status` · `git remote -v` | Project folder | Current state · where `origin` points |
+| `uv init --package --python 3.12` | Project folder | Create a Python project with the code in `src/` |
+| `uv run dokument-assistent` | Project folder | Run my package in its own environment |
+| `docker compose config --quiet` | Project folder | Check the Compose file (always with `--quiet`, or it prints the password) |
+| `docker compose up -d` · `docker compose ps` | Project folder | Start the database · show its status (look for `healthy`) |
+| `docker compose exec -T db psql -U dokument -d dokument -c "\dx"` | Project folder | List the extensions that are switched on |
+| `git check-ignore -v <path>` | Project folder | Show which rule ignores a file |
 
 ---
 
@@ -161,11 +229,15 @@ None yet. The first ones come from the model test in M0.
 
 - **Chunk:** a small piece of a document, for example one paragraph.
 - **Embedding:** a list of numbers that represents the meaning of a text; similar meanings get similar numbers.
+- **Extension (PostgreSQL):** an add-on that gives the database new abilities, e.g. pgvector.
 - **Human in the loop:** a person checks the AI's result before it counts.
 - **Hybrid search:** combining search by meaning with search by keywords.
 - **Pipeline:** a fixed series of steps, defined in code.
+- **Port:** a numbered door on a computer; only one program can use each door at a time.
 - **RAG (Retrieval-Augmented Generation):** first find matching text passages, then let the LLM answer from them.
 - **Structured extraction:** turning free text into fixed fields.
+- **Vector:** a list of numbers; an embedding is a vector that represents meaning.
+- **Vector distance:** how far apart two vectors are; small = similar meaning.
 
 ---
 
@@ -183,7 +255,7 @@ None yet. The first ones come from the model test in M0.
 
 | Milestone | Content | Status |
 |---|---|---|
-| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.1 done) |
+| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.7 done) |
 | **M1** | Upload endpoint, PDF text extraction, documents in Postgres | Planned |
 | **M2** | Document type detection, structured extraction, checks, source page per field | Planned |
 | **M3** | ~30 labelled synthetic documents, accuracy per field | Planned |
