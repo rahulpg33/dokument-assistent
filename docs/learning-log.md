@@ -33,6 +33,7 @@ Here they only get a short reminder.
    - [0.13 The LLM fills in a fixed form](#013-the-llm-fills-in-a-fixed-form-17-dec-2026)
    - [0.14 Compare with the answer key in code](#014-compare-with-the-answer-key-in-code-17-dec-2026)
    - [0.15 Fix the dates](#015-fix-the-dates-17-dec-2026)
+   - [0.16 The same test with the contract](#016-the-same-test-with-the-contract-17-dec-2026)
 4. [Tool choices](#4-tool-choices-why-this-tool-and-not-another)
 5. [Measurements](#5-measurements)
 6. [Problems I hit and how I fixed them](#6-problems-i-hit-and-how-i-fixed-them)
@@ -253,7 +254,8 @@ FROM demo ORDER BY distance LIMIT 2;
 
 - `scripts/try_extract.py` now loads `samples/rechnung_01.json` and compares field by field, instead of me comparing by eye.
 - **Result (second run): 5/7 again, with exactly the same two wrong dates, 17.5 s** (first run: 30.3 s). The error repeats, so it
-  is not bad luck. The first run was probably slower because the model had to load first.
+  is not bad luck. The second run was faster for one or both of these reasons (not measured separately):
+  the model was already loaded, and Ollama can reuse its work when exactly the same prompt comes again. So 17.5 s is not a fair speed.
 - **Measure first, then fix.** Otherwise I cannot tell whether a fix helped.
 - `OK supplier` also proves that the `ü` is correct inside Python; only the PowerShell display is wrong (see Problems).
 
@@ -267,6 +269,16 @@ FROM demo ORDER BY distance LIMIT 2;
   gives an error instead of being accepted quietly.
 - **Honest limits:** one document and one run. I changed the field type and the prompt together, so I don't know which of the two
   helped more. The converter only understands `DD.MM.YYYY`; a date like "3. Dezember 2026" would still fail.
+- Commit `d32ac17` pushed.
+
+### 0.16 The same test with the contract (17 Dec 2026)
+
+- `scripts/try_contract.py`: the same steps with a different form (`parties`, `start_date`, `term_months`, `notice_period_months`).
+  New document type = new form; the rest stays the same.
+- New types: `list[str]` (a list of texts) and `int` (a whole number, so "drei" must become 3).
+- **Result (one run, `qwen3.5:4b`, 29.2 s): 4/4 fields correct.** It took the start date and not the signing date, the 3-month notice
+  and not the 12-month renewal, and only the names of the parties without addresses.
+- The two test scripts are almost the same code. That is fine for a test; M2 gets one clean version.
 
 ---
 
@@ -296,6 +308,7 @@ One sentence per alternative. ✅ = what I use here.
 | 17 Dec 2026 | `qwen3.5:4b` fills the form for `rechnung_01` (one run, first version of the prompt) | 5/7 fields, both dates wrong, 30.3 s |
 | 17 Dec 2026 | Same test, second run | 5/7 fields, same two errors, 17.5 s |
 | 17 Dec 2026 | Dates copied as text by the model, converted by code (one run) | **7/7 fields**, 28.5 s |
+| 17 Dec 2026 | `qwen3.5:4b` fills the contract form for `vertrag_01` (one run) | **4/4 fields**, 29.2 s |
 
 ---
 
@@ -374,7 +387,7 @@ One sentence per alternative. ✅ = what I use here.
 
 | Milestone | Content | Status |
 |---|---|---|
-| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.15 done) |
+| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.16 done) |
 | **M1** | Upload endpoint, PDF text extraction, documents in Postgres | Planned |
 | **M2** | Document type detection, structured extraction, checks, source page per field | Planned |
 | **M3** | ~30 labelled synthetic documents, accuracy per field | Planned |
