@@ -1,0 +1,24 @@
+SYNTHETISCHES TESTDOKUMENT - frei erfunden
+
+Beispiel Bürobedarf GmbH
+Musterstraße 12, 12345 Musterstadt
+
+An:
+Testfirma Holzbau GmbH
+Beispielweg 5, 12345 Musterstadt
+
+RECHNUNG
+
+Rechnungsnummer: RE-2026-0147
+Rechnungsdatum: 03.12.2026
+Lieferdatum: 01.12.2026
+
+Pos  Beschreibung             Menge  Einzelpreis  Gesamt
+1    Druckerpapier A4, Karton    10      28,50 €  285,00 €
+2    Toner schwarz                2      89,00 €  178,00 €
+
+Nettobetrag:         463,00 €
+zzgl. 19 % MwSt.:     87,97 €
+Gesamtbetrag:        550,97 €
+
+Zahlbar bis 17.12.2026 ohne Abzug.

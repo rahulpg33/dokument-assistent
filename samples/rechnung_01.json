@@ -1,0 +1,9 @@
+{
+  "invoice_number": "RE-2026-0147",
+  "invoice_date": "2026-12-03",
+  "supplier": "Beispiel Bürobedarf GmbH",
+  "net": 463.00,
+  "vat": 87.97,
+  "gross": 550.97,
+  "due_date": "2026-12-17"
+}

@@ -1,0 +1,6 @@
+{
+  "parties": ["Testfirma Holzbau GmbH", "Muster Heiztechnik GmbH"],
+  "start_date": "2026-01-01",
+  "term_months": 24,
+  "notice_period_months": 3
+}

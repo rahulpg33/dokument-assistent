@@ -25,6 +25,10 @@ Here they only get a short reminder.
    - [0.5 The settings file .env](#05-the-settings-file-env-17-dec-2026)
    - [0.6 The Docker Compose file](#06-the-docker-compose-file-17-dec-2026)
    - [0.7 Turn on pgvector and start the database](#07-turn-on-pgvector-and-start-the-database-17-dec-2026)
+   - [0.8 First search with vectors](#08-first-search-with-vectors-17-dec-2026)
+   - [0.9 The first synthetic invoice](#09-the-first-synthetic-invoice-17-dec-2026)
+   - [0.10 The answer key](#010-the-answer-key-17-dec-2026)
+   - [0.11 The first contract](#011-the-first-contract-17-dec-2026)
 4. [Tool choices](#4-tool-choices-why-this-tool-and-not-another)
 5. [Measurements](#5-measurements)
 6. [Problems I hit and how I fixed them](#6-problems-i-hit-and-how-i-fixed-them)
@@ -173,6 +177,49 @@ project's database will use port **5433**, because `shopfloor-db` uses 5432.
 - Files in `db/init` run **once, at the first start** of an empty database, so I wrote the file before starting.
 - `docker compose up -d` downloaded the image and started the container.
 - **Checked:** `dokument-db` is `healthy` on `127.0.0.1:5433`; `\dx` shows `vector` version **0.8.7**.
+- Commit `65dbdc4` "Add PostgreSQL 18 with pgvector via Docker Compose" pushed; it contains no real password.
+
+### 0.8 First search with vectors (17 Dec 2026)
+
+- A `TEMP` table with made-up vectors of 2 numbers, typed at the database prompt (`dokument=#`). It disappears when I leave.
+- `vector(2)` is a column type from pgvector; `<=>` is the cosine distance.
+
+```sql
+SELECT content, round((embedding <=> '[0.9, 0.1]')::numeric, 3) AS distance
+FROM demo ORDER BY distance LIMIT 2;
+```
+
+- **Expected (calculated):** "Vertrag beenden" 0.009, "Rechnung bezahlen" 0.219, "Druckerpapier" 0.780 (left out by `LIMIT 2`).
+- **Vector search = sort by distance and take the first few.** This is the "R" (retrieval) in RAG.
+
+### 0.9 The first synthetic invoice (17 Dec 2026)
+
+**Checked:** `samples/rechnung_01.txt` is complete, saved as UTF-8, and 463.00 + 87.97 = 550.97.
+
+- **Why synthetic:** real invoices contain private data and the repo is public. With invented documents I also know the right answers.
+- **Why a text file first:** the LLM only sees the text anyway; real PDFs come in M1.
+- **Traps built into the invoice:**
+  - three dates (invoice, delivery, due date) that must not be mixed up
+  - two companies: the supplier is the sender, not the receiver
+  - German numbers: `1.190,00` in German is `1190.00` for a computer; read the wrong way, 1.190 € becomes 1.19 €
+
+### 0.10 The answer key (17 Dec 2026)
+
+- `samples/rechnung_01.json` holds the correct values of the invoice: the **ground truth**, written by a person **before** the LLM
+  is asked. Without it I could not score a model. A wrong answer key would give wrong scores.
+- **Dates** as `YYYY-MM-DD` (nobody confuses day and month), **amounts** with a point and without the € sign (a computer can calculate).
+- **JSON instead of YAML:** the LLM will answer in JSON, so the same format is easier to compare.
+- **Checked:** valid JSON, all 7 values match the invoice, net + VAT = gross.
+
+### 0.11 The first contract (17 Dec 2026)
+
+- `samples/vertrag_01.txt` (a synthetic Wartungsvertrag) and its answer key `samples/vertrag_01.json`.
+- **Contracts are harder than invoices:** an invoice has labels and numbers, a contract hides the facts in sentences.
+- **Traps:** two dates (signed 15.12.2025, starts 01.01.2026), three durations (24-month term, 12-month renewal, 3-month notice),
+  and a number written as a word ("drei").
+- **Last day to cancel, worked out by hand:** start 01.01.2026 + 24 months → ends 31.12.2027; minus 3 months → notice must arrive
+  by **30.09.2027**. Later the LLM reads the facts and the code does this calculation.
+- **Checked:** both files are complete and all values match.
 
 ---
 
@@ -206,6 +253,8 @@ None yet. The first ones come from the model test in M0.
 | Problem | Cause | Fix | Lesson |
 |---|---|---|---|
 | `uv run`: `TOML parse error at line 4, column 31` (16 Dec 2026) | I pasted the whole new line between the existing quotes, so it read `description = "description = "Local …""`. The second `"` closed the text too early | One key, one pair of quotes: `description = "Local assistant …"` | The error names the file, line and column; look there first. uv reads `pyproject.toml` before anything else, so nothing was created |
+| The vector test from 0.8 was saved in `db/init/01_extensions.sql` (17 Dec 2026) | I typed the SQL into the file instead of the database prompt | `git restore db/init/01_extensions.sql`, then type it at `dokument=#` | Files in `db/init` are permanent setup and run only at the first start, so saving the test there does not run it. `git status` after a step shows unexpected changes |
+| `samples/` was created inside `db/init/` (17 Dec 2026) | VS Code creates a new folder inside the folder that is selected at that moment | `move db\init\samples samples` | Click a file in the main folder (e.g. `README.md`) before creating a new folder |
 
 ---
 
@@ -221,6 +270,10 @@ None yet. The first ones come from the model test in M0.
 | `docker compose config --quiet` | Project folder | Check the Compose file (always with `--quiet`, or it prints the password) |
 | `docker compose up -d` · `docker compose ps` | Project folder | Start the database · show its status (look for `healthy`) |
 | `docker compose exec -T db psql -U dokument -d dokument -c "\dx"` | Project folder | List the extensions that are switched on |
+| `docker compose exec db psql -U dokument -d dokument` · `\q` | Project folder | Open the database prompt · leave it |
+| `uv run python -m json.tool <file>` | Project folder | Check whether a JSON file is valid |
+| `move <from> <to>` | PowerShell | Move a file or folder |
+| `git restore <file>` | Project folder | Undo changes since the last commit (cannot be brought back) |
 | `git check-ignore -v <path>` | Project folder | Show which rule ignores a file |
 
 ---
@@ -230,12 +283,14 @@ None yet. The first ones come from the model test in M0.
 - **Chunk:** a small piece of a document, for example one paragraph.
 - **Embedding:** a list of numbers that represents the meaning of a text; similar meanings get similar numbers.
 - **Extension (PostgreSQL):** an add-on that gives the database new abilities, e.g. pgvector.
+- **Ground truth (label):** the correct answer, written down by a person, used to score a model.
 - **Human in the loop:** a person checks the AI's result before it counts.
 - **Hybrid search:** combining search by meaning with search by keywords.
 - **Pipeline:** a fixed series of steps, defined in code.
 - **Port:** a numbered door on a computer; only one program can use each door at a time.
 - **RAG (Retrieval-Augmented Generation):** first find matching text passages, then let the LLM answer from them.
 - **Structured extraction:** turning free text into fixed fields.
+- **Synthetic document:** an invented but realistic document without real personal or company data.
 - **Vector:** a list of numbers; an embedding is a vector that represents meaning.
 - **Vector distance:** how far apart two vectors are; small = similar meaning.
 
@@ -246,6 +301,10 @@ None yet. The first ones come from the model test in M0.
 - **Why is this a pipeline and not an agent?** The steps are the same for every document, so I fix them in code. That is more
   predictable and easier to test. My shopfloor-agent is an agent because there the right tool depends on the question.
 - **Why a local model?** Invoices and contracts contain confidential data. Running locally means no document leaves the company.
+- **Why pgvector and not a separate vector database?** The invoice data already lives in PostgreSQL, so one database does both and I
+  can combine vector search with normal SQL. For very large collections I would look at a specialised one such as Qdrant.
+- **Why synthetic test data?** No private data in a public repo, and I know the correct values, so I can measure accuracy.
+  The limit: invented documents are cleaner than real ones, so real accuracy may be lower.
 - **Why not show the LLM's own confidence?** A model's statement about its own certainty is unreliable, so I prefer checks
   that can be proven, such as net + VAT = gross.
 
@@ -255,7 +314,7 @@ None yet. The first ones come from the model test in M0.
 
 | Milestone | Content | Status |
 |---|---|---|
-| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.7 done) |
+| **M0** | Repo, uv, Postgres + pgvector, first synthetic documents, LLM + embedding model chosen | In progress (0.11 done) |
 | **M1** | Upload endpoint, PDF text extraction, documents in Postgres | Planned |
 | **M2** | Document type detection, structured extraction, checks, source page per field | Planned |
 | **M3** | ~30 labelled synthetic documents, accuracy per field | Planned |

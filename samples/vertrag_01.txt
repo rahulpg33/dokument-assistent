@@ -1,0 +1,23 @@
+SYNTHETISCHES TESTDOKUMENT - frei erfunden
+
+WARTUNGSVERTRAG
+
+zwischen
+Testfirma Holzbau GmbH, Beispielweg 5, 12345 Musterstadt
+- nachfolgend "Auftraggeber" -
+und
+Muster Heiztechnik GmbH, Probeallee 8, 12345 Musterstadt
+- nachfolgend "Auftragnehmer" -
+
+§ 1 Vertragsgegenstand
+Der Auftragnehmer wartet die Heizungsanlage des Auftraggebers einmal pro Jahr.
+
+§ 2 Vergütung
+Die jährliche Pauschale beträgt 480,00 € zzgl. gesetzlicher MwSt.
+
+§ 3 Laufzeit und Kündigung
+Der Vertrag beginnt am 01.01.2026 und hat eine feste Laufzeit von 24 Monaten.
+Er verlängert sich jeweils um 12 Monate, wenn er nicht mit einer Frist von
+drei Monaten zum Ende der Laufzeit schriftlich gekündigt wird.
+
+Musterstadt, den 15.12.2025
